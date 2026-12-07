@@ -19,9 +19,9 @@ import AutoBeautifulMermaidPlugin, {
   type ViewMode,
 } from "./main";
 
-/** Full button set for a type every renderer can draw. */
+/** Full option set for a type every renderer can draw. */
 const SUPPORTED_MODES: ViewMode[] = ["beautiful", "pele", "system", "all", "source"];
-/** Button set for a type only pele and System can draw. */
+/** Option set for a type only pele and System can draw. */
 const UNSUPPORTED_MODES: ViewMode[] = ["pele", "system", "all", "source"];
 
 // Test-only controls on the obsidian mock (not in the real obsidian types).
@@ -87,6 +87,17 @@ async function route(
   el: HTMLElement,
 ): Promise<void> {
   await internals(plugin).handleMermaid(source, el, { sourcePath: "note.md" });
+}
+
+function chooseMode(root: HTMLElement, mode: ViewMode): void {
+  const select = root.querySelector("select")!;
+  select.value = mode;
+  expect(select.value).toBe(mode);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function offeredModes(root: HTMLElement): string[] {
+  return Array.from(root.querySelectorAll("option"), (option) => option.value);
 }
 
 /** A minimal mutable mode holder for direct controller tests. */
@@ -205,7 +216,7 @@ describe("Reading View routing", () => {
     ["pie", "pie\n  title Pie\n  \"A\" : 10"],
     ["timeline", "timeline\n  title History"],
     ["mindmap", "mindmap\n  root((center))"],
-  ])("owns type %s (no beautiful-mermaid support): container, default System, no Beautiful button", async (_label, source) => {
+  ])("owns type %s (no beautiful-mermaid support): container, default System, no Beautiful option", async (_label, source) => {
     const plugin = makePlugin();
     const el = document.createElement("div");
 
@@ -221,10 +232,7 @@ describe("Reading View routing", () => {
     expect(el.querySelector(".abm-view-beautiful")).toBeNull();
     // Pele draws these types, so it is offered (with All = Pele + System);
     // Beautiful is not.
-    const buttonModes = Array.from(el.querySelectorAll(".abm-toolbar-btn[data-mode]")).map(
-      (b) => (b as HTMLElement).dataset.mode,
-    );
-    expect(buttonModes).toEqual(["pele", "system", "all", "source"]);
+    expect(offeredModes(el)).toEqual(["pele", "system", "all", "source"]);
     // System default → native render via loadMermaid, SVG injected into the slot,
     // and crucially NO code.language-mermaid anywhere.
     expect(__loadMermaidCalls()).toBe(1);
@@ -288,7 +296,7 @@ describe("no-double-render invariant", () => {
     const el = document.createElement("div");
 
     await route(plugin, SUPPORTED, el);
-    (el.querySelector('button[data-mode="system"]') as HTMLElement).click();
+    chooseMode(el, "system");
     await flush();
 
     const systemSlot = el.querySelector(".abm-view-system") as HTMLElement;
@@ -385,11 +393,9 @@ describe("mountMermaidBlock", () => {
     expect(container.dataset.mode).toBe("beautiful");
     expect(renderB).toHaveBeenCalledTimes(1);
     expect(renderS).not.toHaveBeenCalled();
-    expect(
-      (container.querySelector('button[data-mode="beautiful"]') as HTMLElement).getAttribute(
-        "aria-pressed",
-      ),
-    ).toBe("true");
+    const select = container.querySelector("select")!;
+    expect(select.value).toBe("beautiful");
+    expect(select.getAttribute("aria-label")).toBe("Diagram view");
   });
 
   it("switches modes: System renders once and is cached across later switches", () => {
@@ -406,16 +412,16 @@ describe("mountMermaidBlock", () => {
       renderers: { beautiful: vi.fn(), pele: vi.fn(), system: renderS },
     });
 
-    (container.querySelector('button[data-mode="system"]') as HTMLElement).click();
+    chooseMode(container, "system");
     expect(container.dataset.mode).toBe("system");
     expect(mode.current()).toBe("system");
     expect(renderS).toHaveBeenCalledTimes(1);
 
-    (container.querySelector('button[data-mode="all"]') as HTMLElement).click();
+    chooseMode(container, "all");
     expect(container.dataset.mode).toBe("all");
     expect(renderS).toHaveBeenCalledTimes(1); // cached, not re-rendered
 
-    (container.querySelector('button[data-mode="source"]') as HTMLElement).click();
+    chooseMode(container, "source");
     expect(container.dataset.mode).toBe("source");
   });
 
@@ -471,14 +477,10 @@ describe("mountMermaidBlock", () => {
     expect(container.querySelector(".abm-view-beautiful")).toBeNull();
     expect(renderB).not.toHaveBeenCalled(); // never invoked → no wasted throw
     expect(renderS).toHaveBeenCalledTimes(1); // System default renders eagerly
-    expect(
-      Array.from(container.querySelectorAll(".abm-toolbar-btn[data-mode]")).map(
-        (b) => (b as HTMLElement).dataset.mode,
-      ),
-    ).toEqual(["pele", "system", "all", "source"]);
+    expect(offeredModes(container)).toEqual(["pele", "system", "all", "source"]);
   });
 
-  it("All renders only the renderers that have their own button", () => {
+  it("All renders only the renderers that appear in the picker", () => {
     const host = document.createElement("div");
     const renderB = vi.fn();
     const renderP = vi.fn();
@@ -501,7 +503,7 @@ describe("mountMermaidBlock", () => {
   });
 });
 
-// --- per-type default mode & button set ----------------------------------------
+// --- per-type default mode & option set ----------------------------------------
 
 describe("defaultModeFor / allowedModes / getMode clamping", () => {
   it("types both engines draw offer every mode, defaulting to Beautiful", () => {
@@ -515,7 +517,7 @@ describe("defaultModeFor / allowedModes / getMode clamping", () => {
     ]);
   });
 
-  it("preferring pele moves the default without changing the button set", () => {
+  it("preferring pele moves the default without changing the option set", () => {
     expect(defaultModeFor("flowchart TD\n A-->B", "pele")).toBe("pele");
     expect(defaultModeFor("gantt\n title G", "pele")).toBe("pele");
   });
@@ -732,19 +734,14 @@ describe("renderWidget", () => {
     expect(host.querySelector("code.language-mermaid")).toBeNull();
   });
 
-  it("toolbar buttons prevent mousedown default (cursor must not enter the fence)", () => {
-    const plugin = makePlugin();
-    const host = plugin.renderWidget("flowchart TD\n  A --> B");
-    const button = host.querySelector<HTMLButtonElement>(".abm-toolbar-btn[data-mode='system']");
-    expect(button).not.toBeNull();
-
+  it("opens the native picker without passing the press to the editor", () => {
+    const host = makePlugin().renderWidget("flowchart TD\n  A --> B");
+    const editorMouseDown = vi.fn();
+    host.addEventListener("mousedown", editorMouseDown);
     const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
-    const preventDefault = vi.fn();
-    event.preventDefault = preventDefault;
-    button!.dispatchEvent(event);
-    // CodeMirror uses mousedown to place the cursor; preventing it keeps the
-    // widget (and this button) alive so the subsequent click can fire.
-    expect(preventDefault).toHaveBeenCalled();
+    host.querySelector("select")!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(editorMouseDown).not.toHaveBeenCalled();
   });
 
   it("switching mode on the widget container updates dataset without a rebuild", async () => {
@@ -754,14 +751,13 @@ describe("renderWidget", () => {
     const host = plugin.renderWidget("flowchart TD\n  A --> B");
     await flush();
 
-    const button = host.querySelector<HTMLButtonElement>(".abm-toolbar-btn[data-mode='system']");
-    button!.click();
+    chooseMode(host, "system");
     await flush();
 
     const container = host.querySelector<HTMLElement>(".abm-block")!;
     expect(container.dataset.mode).toBe("system");
     expect(plugin.getMode("flowchart TD\n  A --> B")).toBe("system");
-    // System slot populated after the click.
+    // System slot populated after the change.
     expect((container.querySelector(".abm-view-system") as HTMLElement).querySelector("svg")).not.toBeNull();
   });
 });
@@ -777,7 +773,7 @@ describe("pele render path", () => {
 
     expect(renderPele).not.toHaveBeenCalled();
     expect(el.querySelector(".abm-pele")).toBeNull();
-    expect(el.querySelector('button[data-mode="pele"]')).not.toBeNull();
+    expect(el.querySelector('option[value="pele"]')).not.toBeNull();
   });
 
   it("renders Pele eagerly in Reading View when it is the preferred renderer", async () => {
@@ -836,14 +832,13 @@ describe("pele render path", () => {
     expect(host.querySelector(".abm-error")).toBeNull();
   });
 
-  it("switches to Pele lazily, once, when the toolbar button is clicked", async () => {
+  it("switches to Pele lazily, once, when the option is selected", async () => {
     const plugin = makePlugin();
     const el = document.createElement("div");
 
     await route(plugin, "flowchart TD\n  A --> B", el);
-    const button = el.querySelector('button[data-mode="pele"]') as HTMLElement;
-    button.click();
-    button.click();
+    chooseMode(el, "pele");
+    chooseMode(el, "pele");
     await flush();
 
     expect(renderPele).toHaveBeenCalledTimes(1);
@@ -851,19 +846,15 @@ describe("pele render path", () => {
     expect(plugin.getMode("flowchart TD\n  A --> B")).toBe("pele");
   });
 
-  it("omits the Pele button for a type pele cannot draw", async () => {
+  it("omits the Pele option for a type pele cannot draw", async () => {
     const plugin = makePlugin();
     const el = document.createElement("div");
 
     await route(plugin, "zenuml\n  A -> B", el);
     await flush();
 
-    expect(el.querySelector('button[data-mode="pele"]')).toBeNull();
-    expect(
-      Array.from(el.querySelectorAll(".abm-toolbar-btn[data-mode]")).map(
-        (b) => (b as HTMLElement).dataset.mode,
-      ),
-    ).toEqual(["system", "source"]);
+    expect(el.querySelector('option[value="pele"]')).toBeNull();
+    expect(offeredModes(el)).toEqual(["system", "source"]);
   });
 });
 
@@ -950,7 +941,7 @@ describe("Obsidian with host Pele", () => {
     await flush();
     for (const el of [reading, live]) {
       expect(el.querySelector(".abm-view-system #host-pele")).not.toBeNull();
-      expect(Array.from(el.querySelectorAll("button[data-mode]"), b => b.textContent)).toEqual([
+      expect(Array.from(el.querySelectorAll("option"), option => option.textContent)).toEqual([
         "Beautiful", "System (Pele)", "Mermaid.js", "All", "Source",
       ]);
     }
@@ -971,7 +962,7 @@ describe("Obsidian with host Pele", () => {
     expect(renderBeautifulSync.mock.calls[0][0]).toBe(flow);
   });
 
-  it("offers a Mermaid.js-only declaration without a duplicate or an All button", async () => {
+  it("offers a Mermaid.js-only declaration without a duplicate or an All option", async () => {
     const { plugin, host } = await start("beautiful");
     const source = '%% sample\nrailroad-ebnf-beta\nrule = "x";';
     const modes = allowedModes(source, host.supports);
@@ -1027,7 +1018,7 @@ describe("toolbar open button", () => {
     expect(host.querySelector(".abm-toolbar-open")).toBeNull();
   });
 
-  it("sits after the mode buttons with an icon and an accessible label", () => {
+  it("sits after the mode picker with an icon and an accessible label", () => {
     const { container, button } = mountWithOpen();
     expect(button).not.toBeNull();
     expect(button!.getAttribute("aria-label")).toBe("Open in new window");
@@ -1049,7 +1040,7 @@ describe("toolbar open button", () => {
 
   it("follows mode switches made after mounting", () => {
     const { container, openDiagram, button } = mountWithOpen();
-    (container.querySelector('button[data-mode="system"]') as HTMLElement).click();
+    chooseMode(container, "system");
     button!.click();
     expect(openDiagram).toHaveBeenCalledWith("system");
   });

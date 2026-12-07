@@ -13,9 +13,9 @@ Reading View and Live Preview share the same toolbar. Open a diagram or a stacke
 
 ## Toolbar modes
 
-Hover a rendered block to reveal its toolbar. Buttons appear only for renderers that can draw that diagram:
+Hover over a diagram or tab to its view picker. Open the dropdown to choose a renderer or view. In narrow panes the picker sits above the diagram.
 
-| Button | Shows |
+| Option | Shows |
 |--------|-------|
 | **Beautiful** | beautiful-mermaid output |
 | **System** | The current host renderer, labeled **System (Pele)** on Obsidian 1.15+ |

@@ -169,7 +169,7 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
     // EVERY mermaid block (no type-based delegation), so Obsidian's native
     // PostProcessor never auto-renders any block — this is what prevents one
     // fence producing multiple diagrams. The diagram type only decides the
-    // block's default mode and which toolbar buttons appear.
+    // block's default mode and which options the picker offers.
     this.registerMarkdownCodeBlockProcessor(
       "mermaid",
       (source, el, ctx) => this.handleMermaid(source, el, ctx),
@@ -284,7 +284,7 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
 
   /**
    * Reading View entry point for a `mermaid` fence. Every block is owned: mount
-   * the toggleable container. The type only selects the default mode and buttons.
+   * the toggleable container. The type only selects the default mode and picker options.
    *
    * No re-entry guard is needed: neither renderer goes through Obsidian's markdown
    * pipeline, so this handler is never re-invoked recursively.
@@ -446,7 +446,7 @@ interface MermaidEngine {
 /**
  * Mount a toggleable mermaid block into `host`.
  *
- * Builds a toolbar of the buttons in `opts.modes` above the view slots. Only the
+ * Builds a mode picker from `opts.modes` above the view slots. Only the
  * reachable slots are created: the Beautiful slot exists (and renders eagerly)
  * only when `beautiful`/`all` is offered — so an unsupported type, whose modes
  * are `[system, source]`, never invokes `renderBeautiful` and never produces a
@@ -473,6 +473,16 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
 
   const container = host.createDiv({ cls: "abm-block" });
   const bar = container.createDiv({ cls: "abm-toolbar" });
+  const select = bar.createEl("select", {
+    cls: "dropdown abm-mode-select",
+    attr: { "aria-label": "Diagram view" },
+  });
+  for (const mode of modes) {
+    select.createEl("option", {
+      attr: { value: mode },
+      text: mode === "system" ? (opts.systemLabel ?? MODE_LABELS.system) : MODE_LABELS[mode],
+    });
+  }
   const views = container.createDiv({ cls: "abm-views" });
 
   const rendererSlots = new Map(
@@ -489,7 +499,6 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
   pre.createEl("code", { cls: "abm-source-code", text: source });
 
   const rendered = new Set<RendererMode>();
-  const buttons = new Map<ViewMode, HTMLElement>();
 
   const ensureRendered = async (mode: RendererMode): Promise<void> => {
     const slot = rendererSlots.get(mode);
@@ -500,46 +509,28 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
 
   const apply = async (mode: ViewMode): Promise<void> => {
     container.dataset.mode = mode;
-    for (const [candidate, button] of buttons) {
-      const active = candidate === mode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
-    }
+    select.value = mode;
     if (mode === "all") await Promise.all(Array.from(rendererSlots.keys(), ensureRendered));
     else if (mode !== "source") await ensureRendered(mode);
   };
 
-  for (const mode of modes) {
-    const button = bar.createEl("button", {
-      cls: "abm-toolbar-btn",
-      text: mode === "system" ? (opts.systemLabel ?? MODE_LABELS.system) : MODE_LABELS[mode],
-    });
-    button.setAttribute("type", "button");
-    button.dataset.mode = mode;
-    // Clicking a button must not place the CodeMirror cursor inside the fence.
-    // If it did, the fence decoration would rebuild around the selection, the
-    // widget DOM (including this button) would be torn down mid-click, and the
-    // click would never fire — the mode would silently snap back. The plugin
-    // still lets all other mouse events through (see MermaidEditorWidget) so
-    // text selection and cursor placement in the diagram area keep working.
-    button.addEventListener("mousedown", (event) => event.preventDefault());
-    button.addEventListener("click", () => {
+  // Let the native picker open without moving CodeMirror's cursor into the fence.
+  select.addEventListener("mousedown", (event) => event.stopPropagation());
+  select.addEventListener("change", () => {
+    const mode = modes[select.selectedIndex];
+    if (mode) {
       opts.setMode(mode);
       void apply(mode);
-    });
-    buttons.set(mode, button);
-  }
+    }
+  });
 
-  // Open-in-new-window: a snapshot of the view currently on screen (Beautiful,
-  // Pele, System, or All stacked). Hidden in Source mode by styles.css.
   if (opts.openDiagram) {
     const openDiagram = opts.openDiagram;
     bar.createDiv({ cls: "abm-toolbar-sep" });
-    const button = bar.createEl("button", { cls: "abm-toolbar-btn abm-toolbar-open" });
+    const button = bar.createEl("button", { cls: "abm-toolbar-open" });
     button.setAttribute("type", "button");
     button.setAttribute("aria-label", "Open in new window");
     setIcon(button, "maximize-2");
-    // Same reason as the mode buttons: keep the CodeMirror cursor out of the fence.
     button.addEventListener("mousedown", (event) => event.preventDefault());
     button.addEventListener("click", () => {
       const mode = container.dataset.mode;
@@ -572,7 +563,7 @@ export interface MermaidBlockOptions {
  * Whether beautiful-mermaid supports this fence's diagram type.
  *
  * We take over EVERY mermaid block regardless; this only selects the block's
- * default mode and the toolbar's button set (see {@link defaultModeFor} and
+ * default mode and the picker's options (see {@link defaultModeFor} and
  * {@link allowedModes}).
  */
 export function isSupportedType(source: string): boolean {

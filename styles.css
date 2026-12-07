@@ -2,85 +2,110 @@
 
 /* ---- Block container & toolbar ----------------------------------------- */
 
-/* position:relative anchors the absolutely-positioned toolbar; the toolbar is
-   lifted out of flow so showing/hiding it never reflows the diagram. */
 .abm-block {
   position: relative;
+  container: abm-diagram / inline-size;
   margin: 0.5em 0;
 }
 
 .abm-toolbar {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
   z-index: 1;
+  box-sizing: border-box;
   display: flex;
-  gap: 2px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 8px);
   padding: 2px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m, 6px);
-  background-color: var(--background-secondary);
-  /* Hidden until hover/keyboard focus. opacity+visibility (not display) keeps
-     layout stable and lets the fade transition run. */
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-primary);
+  box-shadow: 0 2px 6px var(--background-modifier-box-shadow);
   opacity: 0;
-  visibility: hidden;
-  transition: opacity 120ms ease;
+  pointer-events: none;
+  transition: opacity 100ms ease;
 }
 
-/* Reveal on pointer hover and on keyboard focus within the block, so keyboard
-   users can reach the buttons. */
 .abm-block:hover .abm-toolbar,
 .abm-block:focus-within .abm-toolbar {
   opacity: 1;
-  visibility: visible;
+  pointer-events: auto;
 }
 
-.abm-toolbar-btn {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-smaller, 0.85em);
-  line-height: 1.4;
-  padding: 2px 10px;
+.abm-toolbar .abm-mode-select,
+.abm-toolbar .abm-toolbar-open {
+  box-sizing: border-box;
+  height: var(--abm-control-height, 26px);
+  border: 0;
   border-radius: var(--radius-s, 4px);
-  cursor: pointer;
+  background-color: transparent;
   box-shadow: none;
+  cursor: pointer;
 }
 
-.abm-toolbar-btn:hover {
+.abm-toolbar .abm-mode-select {
+  min-width: 0;
+  color: var(--text-normal);
+  font: 500 var(--font-ui-smaller, 12px)/1 var(--font-interface);
+}
+
+.abm-toolbar .abm-toolbar-open {
+  flex: none;
+  width: var(--abm-control-height, 26px);
+  padding: 0;
+  color: var(--text-muted);
+  --icon-size: 14px;
+}
+
+.abm-toolbar .abm-mode-select:hover,
+.abm-toolbar .abm-toolbar-open:hover {
   background-color: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.abm-toolbar-btn:focus-visible {
+.abm-toolbar .abm-mode-select:focus-visible,
+.abm-toolbar .abm-toolbar-open:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
-.abm-toolbar-btn.is-active {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
-/* Open-in-new-window: an icon button after the mode buttons, behind a thin
-   divider. Hidden in Source mode — there is no rendered diagram to open. */
 .abm-toolbar-sep {
-  width: 1px;
-  margin: 2px;
-  background-color: var(--background-modifier-border);
-}
-
-.abm-toolbar-open {
-  display: flex;
-  align-items: center;
-  padding: 2px 6px;
-  --icon-size: var(--icon-xs, 14px);
+  flex: 0 0 1px;
+  height: 14px;
+  margin-inline: 2px;
+  background: var(--background-modifier-border);
 }
 
 .abm-block[data-mode="source"] .abm-toolbar-sep,
 .abm-block[data-mode="source"] .abm-toolbar-open {
   display: none;
+}
+
+@container abm-diagram (max-width: 24rem) {
+  .abm-toolbar {
+    position: static;
+    max-width: 100%;
+    margin-inline-start: auto;
+    margin-block-end: 6px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .abm-toolbar {
+    --abm-control-height: 36px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .abm-toolbar {
+    transition: none;
+  }
 }
 
 /* ---- Views: visibility driven entirely by the container's data-mode ----- */
