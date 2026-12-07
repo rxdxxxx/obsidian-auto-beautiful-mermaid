@@ -66,6 +66,10 @@ Build → test → structural checks → deploy to vault → remind user to relo
    - No `console.log` or `ABM-DIAG` in `src/main.ts`
    - `main.js` and `styles.css` both included (they are the installed artifacts)
 
+## Public release
+
+After the tagged GitHub release workflow succeeds, verify the published assets. Open the [Obsidian plugin dashboard](https://community.obsidian.md/account/plugins/auto-beautiful-mermaid) with the maintainer account and select **… → Check for new releases**. Confirm the release list shows the exact GitHub tag and report the review status shown for that version.
+
 **Output**
 
 Report: tests passed, hash match confirmed, user reminded to toggle the plugin.

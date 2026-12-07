@@ -92,3 +92,9 @@ jobs:
               --title "$tag" \
               --generate-notes
           fi
+
+      - name: Show Obsidian directory follow-up
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          printf 'Open the [Obsidian plugin dashboard](https://community.obsidian.md/account/plugins/auto-beautiful-mermaid), select **… → Check for new releases**, and verify that version **%s** appears in the release list.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
