@@ -43,6 +43,8 @@ export class Plugin {
  * Mock of Obsidian's `Platform`. Tests flip `isDesktopApp` to exercise the
  * pop-out (desktop) versus tab (mobile) branch; reset it in `afterEach`.
  */
+export const requireApiVersion = (_version: string): boolean => false;
+
 export const Platform = { isDesktopApp: true, isMobile: false };
 
 /** Mock of `setIcon`: records the icon id so tests can assert which was set. */

@@ -97,20 +97,18 @@
   display: block;
 }
 
+.abm-block[data-mode="mermaid"] .abm-view-mermaid,
 .abm-block[data-mode="system"] .abm-view-system {
   display: block;
 }
 
-/* "All" stacks Beautiful, Pele and System (DOM order). */
-.abm-block[data-mode="all"] .abm-view-beautiful,
-.abm-block[data-mode="all"] .abm-view-pele,
-.abm-block[data-mode="all"] .abm-view-system {
+/* All stacks the renderers offered by the current host. */
+.abm-block[data-mode="all"] .abm-view:not(.abm-view-source) {
   display: block;
 }
 
-.abm-block[data-mode="all"] .abm-view-beautiful,
-.abm-block[data-mode="all"] .abm-view-pele {
-  margin-bottom: 0.5em;
+.abm-block[data-mode="all"] .abm-view + .abm-view:not(.abm-view-source) {
+  margin-top: 0.5em;
 }
 
 .abm-block[data-mode="source"] .abm-view-source {

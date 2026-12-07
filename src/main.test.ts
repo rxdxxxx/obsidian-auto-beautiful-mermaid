@@ -4,7 +4,7 @@ import { renderMermaidSVG, renderMermaidSVGAsync } from "beautiful-mermaid";
 import { render as renderPeleSvg } from "pele";
 import * as obsidian from "obsidian";
 
-import { DIAGRAM_VIEW_TYPE } from "./diagram-view";
+import { DIAGRAM_VIEW_TYPE, type DiagramView } from "./diagram-view";
 import AutoBeautifulMermaidPlugin, {
   allowedModes,
   appendSvg,
@@ -48,6 +48,13 @@ vi.mock("pele", async (importOriginal) => {
   const actual = await importOriginal<typeof import("pele")>();
   return { ...actual, render: vi.fn() };
 });
+
+vi.mock("mermaid", () => ({
+  default: {
+    initialize: vi.fn(),
+    render: vi.fn(async () => ({ svg: '<svg id="original-mermaid"></svg>' })),
+  },
+}));
 
 const renderBeautiful = renderMermaidSVGAsync as unknown as Mock;
 const renderBeautifulSync = renderMermaidSVG as unknown as Mock;
@@ -907,6 +914,84 @@ describe("settings", () => {
   });
 });
 
+describe("Obsidian with host Pele", () => {
+  const flow = "flowchart LR\n A --> B";
+
+  async function start(preferredRenderer = "pele") {
+    vi.spyOn(obsidian, "requireApiVersion").mockReturnValue(true);
+    const host = {
+      supports: (source: string) => source.startsWith("flowchart"),
+      render: vi.fn((_source: string, _options: { linkSchemes: string[] }) => ({ svg: '<svg id="host-pele"></svg>' })),
+    };
+    vi.stubGlobal("pele", host);
+    const plugin = new AutoBeautifulMermaidPlugin(
+      { workspace: { containerEl: document.createElement("div") } } as never,
+      {} as never,
+    );
+    Object.assign(plugin, {
+      loadData: () => Promise.resolve({ preferredRenderer }),
+      addSettingTab: vi.fn(),
+    });
+    const register = vi.spyOn(plugin, "registerView");
+    await plugin.onload();
+    return { plugin, host, view: () => register.mock.calls[0][1]({} as never) as DiagramView };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("maps the stored Pele preference to the host and preserves note links on both surfaces", async () => {
+    const { plugin, host } = await start();
+    const reading = document.createElement("div");
+    await route(plugin, flow, reading);
+    const live = plugin.renderWidget(flow);
+    await flush();
+    for (const el of [reading, live]) {
+      expect(el.querySelector(".abm-view-system #host-pele")).not.toBeNull();
+      expect(Array.from(el.querySelectorAll("button[data-mode]"), b => b.textContent)).toEqual([
+        "Beautiful", "System (Pele)", "Mermaid.js", "All", "Source",
+      ]);
+    }
+    expect(host.render.mock.calls[0][1].linkSchemes).toContain("obsidian");
+    expect(plugin.settings.preferredRenderer).toBe("system");
+    expect(Object.keys(plugin.rendererOptions)).toEqual(["beautiful", "system", "mermaid"]);
+    expect(renderPele).not.toHaveBeenCalled();
+  });
+
+  it("keeps hand-drawn configuration in the source and gives Beautiful the diagram body", async () => {
+    const { plugin } = await start("beautiful");
+    const handDrawn = "---\nconfig:\n  look: handDrawn\n---\n" + flow;
+    const el = document.createElement("div");
+    await route(plugin, handDrawn, el);
+    expect(renderBeautiful.mock.calls[0][0]).toBe(flow);
+    expect(el.querySelector(".abm-source-code")?.textContent).toBe(handDrawn);
+    plugin.renderWidget(handDrawn);
+    expect(renderBeautifulSync.mock.calls[0][0]).toBe(flow);
+  });
+
+  it("offers a Mermaid.js-only declaration without a duplicate or an All button", async () => {
+    const { plugin, host } = await start("beautiful");
+    const source = '%% sample\nrailroad-ebnf-beta\nrule = "x";';
+    const modes = allowedModes(source, host.supports);
+    expect(modes).toEqual(["mermaid", "source"]);
+    expect(plugin.getMode(source)).toBe("mermaid");
+    expect(allowedModes("zenuml", host.supports)).toEqual(["system", "source"]);
+  });
+
+  it("rebuilds saved Pele and All panes with the engines offered by the current host", async () => {
+    const { view } = await start();
+    const pane = view();
+    await pane.setState({ source: flow, mode: "pele" }, { history: false });
+    expect(pane.getState()).toEqual({ source: flow, mode: "system" });
+    expect(pane.contentEl.querySelector(".abm-diagram-part-system #host-pele")).not.toBeNull();
+    await pane.setState({ source: flow, mode: "all", renderers: ["beautiful", "pele", "system"] }, { history: false });
+    expect(pane.getState()).toEqual({ source: flow, mode: "all", renderers: ["beautiful", "system", "mermaid"] });
+    expect(pane.contentEl.querySelector(".abm-diagram-part-mermaid svg")).not.toBeNull();
+  });
+});
+
 // --- Open in new window ---------------------------------------------------------
 
 describe("toolbar open button", () => {
@@ -1027,7 +1112,7 @@ describe("plugin.openDiagram", () => {
     });
   });
 
-  it("passes the supported renderers when opening All mode", async () => {
+  it("opens All mode from the source so the viewer resolves the current host renderers", async () => {
     const { plugin, leaf } = pluginWithWorkspace();
     await plugin.openDiagram("gantt\n  title G", "all");
 
@@ -1037,7 +1122,6 @@ describe("plugin.openDiagram", () => {
       state: {
         source: "gantt\n  title G",
         mode: "all",
-        renderers: ["pele", "system"],
       },
     });
   });

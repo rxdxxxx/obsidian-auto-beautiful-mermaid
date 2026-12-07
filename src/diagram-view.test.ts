@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { DIAGRAM_VIEW_TYPE, DiagramView, type RenderInto } from "./diagram-view";
+import { DIAGRAM_VIEW_TYPE, DiagramView, isDiagramRenderer, type RenderInto } from "./diagram-view";
+
+import { allowedModes } from "./main";
 
 /** A renderer that drops a fixed SVG into the slot, like the plugin's render paths. */
 function svgRenderer(svg = '<svg viewBox="0 0 300 150" width="100%"></svg>'): RenderInto {
@@ -14,7 +16,11 @@ function svgRenderer(svg = '<svg viewBox="0 0 300 150" width="100%"></svg>'): Re
 const RESULT = { history: false };
 
 function makeView(renderInto: RenderInto = svgRenderer()): DiagramView {
-  return new DiagramView({} as never, renderInto);
+  return new DiagramView({} as never, renderInto, (source, mode) => {
+    if (mode !== "all") return { source, mode };
+    const renderers = allowedModes(source).filter(isDiagramRenderer);
+    return { source, mode, renderers };
+  });
 }
 
 describe("DiagramView", () => {

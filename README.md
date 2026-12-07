@@ -4,26 +4,12 @@ English | [中文](README_CN.md)
 
 An [Obsidian](https://obsidian.md) plugin that takes over every `mermaid` code block and lets you render it with whichever engine looks best — per block, or as a vault-wide default.
 
-Three renderers, one toolbar:
+| Obsidian version | Available renderers |
+| --- | --- |
+| 1.15 and later | Beautiful, System (Pele), Mermaid.js |
+| Earlier versions | Beautiful, Pele, System (the host's built-in Mermaid) |
 
-| Renderer | What it is | Coverage |
-|----------|-----------|----------|
-| **Beautiful** | [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) — polished, theme-aware SVG built for looks | 6 types |
-| **Pele** | [pele](https://github.com/obsidianmd/pele) — Obsidian's own Mermaid renderer: synchronous, no runtime dependencies, colors from CSS variables | 22 types |
-| **System** | Obsidian's built-in Mermaid engine | everything Mermaid supports |
-
-Both Reading View and Live Preview are covered, and the plugin guarantees a single render per fence — no duplicates.
-
-## Features
-
-- ✅ Three interchangeable renderers, switchable per diagram from a hover toolbar
-- ✅ Vault-wide **default renderer** setting
-- ✅ Full Mermaid type coverage — no diagram ever falls through to an error box
-- ✅ Pele renders types beautiful-mermaid cannot draw (gantt, pie, mindmap, timeline, …)
-- ✅ Automatic light/dark adaptation for every renderer
-- ✅ Open in new window: pop the current view (Beautiful, Pele, System, or All stacked) out into its own window, with wheel/pinch zoom, drag to pan, and double-click to fit (opens as a tab on mobile)
-- ✅ Live Preview support (CodeMirror EditorExtension)
-- ✅ Zero conflicts — completely owns all `mermaid` fences
+Reading View and Live Preview share the same toolbar. Open a diagram or a stacked comparison in a pop-out window to pan, zoom, or double-click to fit. On mobile, the viewer opens in a new tab.
 
 ## Toolbar modes
 
@@ -32,9 +18,10 @@ Hover a rendered block to reveal its toolbar. Buttons appear only for renderers 
 | Button | Shows |
 |--------|-------|
 | **Beautiful** | beautiful-mermaid output |
-| **Pele** | pele output |
-| **System** | Obsidian's native Mermaid output |
-| **All** | Every renderer that supports this diagram, stacked — handy for comparing |
+| **System** | The current host renderer, labeled **System (Pele)** on Obsidian 1.15+ |
+| **Mermaid.js** | Original Mermaid.js 11.17.2, bundled offline for Obsidian 1.15+, including hand-drawn flowcharts |
+| **Pele** | Bundled Pele 1.12 on hosts older than 1.15 |
+| **All** | Stacked output when at least two renderers support this type |
 | **Source** | The raw fence |
 
 Your choice is remembered for the session, keyed by the fence source. **Source** is always available, so you can always get back to the text.
@@ -46,10 +33,11 @@ Your choice is remembered for the session, keyed by the fence source. **Source**
 A short guide:
 
 - **Beautiful** (default) — best-looking output for flowcharts, sequence, state, class, ER, and XY charts. Picks this if most of your diagrams are in that set.
-- **Pele** — much broader coverage and noticeably faster on large diagrams, at the cost of a simpler visual style (orthogonal edges, plainer class/ER boxes). Good when you write a lot of gantt/mindmap/timeline/pie.
-- **System** — the reference implementation. Use it if you want exact Mermaid fidelity.
+- **System** follows Obsidian. On upgrade to 1.15, an existing Pele preference selects System (Pele) and `obsidian://` note links remain available.
+- **Mermaid.js** provides the upstream layout and styling, including `look: handDrawn`. Its engine initializes locally on first render, including when selected through All.
+- **Pele** offers Gantt charts, mind maps, and other diagram types on older hosts.
 
-Types the chosen renderer cannot draw fall back to System automatically.
+When the preferred renderer does not support a type, the plugin chooses System if available, then another supported renderer.
 
 ## Supported diagram types
 
@@ -78,9 +66,7 @@ Types the chosen renderer cannot draw fall back to System automatically.
 | Packet | `packet-beta` | — | ✅ |
 | Requirement | `requirementDiagram` | — | ✅ |
 
-Every type is available in **System** mode. Types unsupported by both Beautiful and Pele (for example `zenuml`) simply offer System and Source.
-
-Pele follows Mermaid 12.1 syntax with its own layout and visual style; its coverage grows release by release. This plugin bundles pele **1.12**, which adds character-level wrapping for Chinese and Japanese labels, wider inline HTML support, XML-safe SVG output, and readable labels on custom `style`/`classDef` fills in dark themes. Check [pele's issues](https://github.com/obsidianmd/pele/issues) for known rendering quirks before filing one here.
+The table lists common Beautiful and Pele types. System (Pele) follows the installed host's capabilities. Mermaid.js supports the declarations shipped with its bundled version.
 
 ## Installation
 

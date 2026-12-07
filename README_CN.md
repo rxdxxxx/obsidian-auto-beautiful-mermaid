@@ -4,26 +4,12 @@
 
 一款 [Obsidian](https://obsidian.md) 插件：接管所有 `mermaid` 代码块，让你逐块或按 vault 统一选择用哪个引擎渲染。
 
-三个渲染器，一个工具栏：
+| Obsidian 版本 | 可选渲染器 |
+| --- | --- |
+| 1.15 及以上 | Beautiful、System (Pele)、Mermaid.js |
+| 1.14 及更早版本 | Beautiful、Pele、System（宿主内置的 Mermaid） |
 
-| 渲染器 | 是什么 | 覆盖范围 |
-|-------|--------|---------|
-| **Beautiful** | [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) —— 以美观为目标，输出精致的主题自适应 SVG | 6 种类型 |
-| **Pele** | [pele](https://github.com/obsidianmd/pele) —— Obsidian 官方 Mermaid 渲染器：同步、零运行时依赖、颜色走 CSS 变量 | 22 种类型 |
-| **System** | Obsidian 内置 Mermaid 引擎 | Mermaid 支持的全部类型 |
-
-阅读视图（Reading View）与实时预览（Live Preview）均已覆盖，且保证一个代码块只渲染一次，不会重复。
-
-## 功能特性
-
-- ✅ 三个可互换的渲染器，悬停工具栏即可逐图切换
-- ✅ vault 级「默认渲染器」设置
-- ✅ 完整的 Mermaid 类型覆盖 —— 任何图表都不会掉到错误框
-- ✅ Pele 能画 beautiful-mermaid 画不了的类型（gantt、pie、mindmap、timeline……）
-- ✅ 三种渲染器都自动适配亮/暗主题
-- ✅ 在新窗口中打开：将当前视图（Beautiful、Pele、System 或上下叠放的 All）弹出到独立窗口，支持滚轮/触控板缩放、拖动平移、双击适应窗口（移动端以新标签页打开）
-- ✅ 支持实时预览（CodeMirror EditorExtension）
-- ✅ 零冲突 —— 完全接管所有 `mermaid` 代码块
+阅读视图和实时预览使用相同的工具栏。可以将单图或 All 对比视图弹出到独立窗口，使用滚轮或触控板缩放、拖动平移、双击适应窗口。移动端在新标签页打开。
 
 ## 工具栏模式
 
@@ -32,9 +18,10 @@
 | 按钮 | 显示内容 |
 |------|---------|
 | **Beautiful** | beautiful-mermaid 的输出 |
-| **Pele** | pele 的输出 |
-| **System** | Obsidian 原生 Mermaid 的输出 |
-| **All** | 所有支持该类型的渲染器上下叠放，方便对比 |
+| **System** | 当前 Obsidian 的引擎；1.15 起标为 **System (Pele)** |
+| **Mermaid.js** | 1.15 起可选，使用插件离线内置的原版 Mermaid.js 11.17.2，支持手绘风格等原版布局选项 |
+| **Pele** | 在 1.15 之前的宿主上使用插件自带的 Pele 1.12 |
+| **All** | 至少两个引擎支持当前类型时显示，将可用结果上下叠放 |
 | **Source** | 原始代码 |
 
 选择按代码块源码在会话内记忆。**Source** 始终可用，随时可以回到原文。
@@ -46,10 +33,11 @@
 怎么选：
 
 - **Beautiful**（默认）—— 流程图、时序图、状态图、类图、ER 图、XY 图表最好看。如果你大部分图属于这几类，选它。
-- **Pele** —— 覆盖类型多得多，大图速度也更快，代价是视觉风格更朴素（正交折线、类图/ER 方框更简单）。适合大量写 gantt/mindmap/timeline/pie 的场景。
-- **System** —— 参考实现。想要与 Mermaid 完全一致的渲染结果时使用。
+- **System** 使用当前宿主的渲染器。升级到 1.15 后，已有的 Pele 偏好自动对应 System (Pele)，图上的 `obsidian://` 笔记链接仍可用。
+- **Mermaid.js** 使用原版布局，例如带有 `look: handDrawn` 的流程图。首次选择此渲染器或包含它的 All 时，插件在本地初始化引擎。
+- **Pele** 在较旧的 Obsidian 上也能绘制甘特图、思维导图等类型。
 
-所选渲染器画不了的类型会自动回落到 System。
+所选引擎不支持该类型时，优先使用支持它的 System，再选其他可用引擎。
 
 ## 支持的图表类型
 
@@ -78,9 +66,7 @@
 | 数据包 | `packet-beta` | — | ✅ |
 | 需求图 | `requirementDiagram` | — | ✅ |
 
-所有类型都可以用 **System** 模式渲染。Beautiful 和 Pele 都不支持的类型（例如 `zenuml`）只提供 System 和 Source 两个按钮。
-
-Pele 对齐 Mermaid 12.1 语法，但有自己的布局和视觉风格，覆盖面随版本持续扩大。本插件内置 pele **1.12**：中文、日文标签按字符换行，支持更多行内 HTML 标签，输出的 SVG 保证是合法 XML，并且用 `style`/`classDef` 自定义填充时标签在暗色主题下依然清晰可读。遇到 Pele 的渲染问题，先看看 [pele 的 issue 列表](https://github.com/obsidianmd/pele/issues) 是否已有记录。
+表中列出 Beautiful 与 Pele 的常见类型。System (Pele) 按宿主能力显示；原版 Mermaid.js 的类型范围取决于插件随附的版本。
 
 ## 安装
 

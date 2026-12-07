@@ -7,6 +7,7 @@ import {
   Platform,
   Plugin,
   PluginSettingTab,
+  requireApiVersion,
   setIcon,
   Setting,
   type SettingDefinitionItem,
@@ -27,12 +28,11 @@ import {
   isDiagramRenderer,
   type DiagramMode,
   type DiagramRenderer,
+  type DiagramViewState,
 } from "./diagram-view";
 
 /**
  * Diagram type keywords that beautiful-mermaid fully supports.
- * Every other type is left to Obsidian's built-in mermaid renderer.
- *
  * Compared lowercased against the first token of a code block.
  */
 const BEAUTIFUL_SUPPORTED = new Set<string>([
@@ -78,46 +78,46 @@ const PELE_OPTIONS: RenderOptions = {
   imageSchemes: ["http", "https"],
 };
 
-/** The five ways a single mermaid block can be displayed. */
-export type ViewMode = "beautiful" | "pele" | "system" | "all" | "source";
+type HostPele = Pick<typeof import("pele"), "supports" | "render">;
 
-/** Modes that fill a slot with rendered SVG (as opposed to stacked/plain views). */
-export type RendererMode = Exclude<ViewMode, "all" | "source">;
+export type ViewMode = DiagramMode | "source";
+export type RendererMode = DiagramRenderer;
+export type PreferredRenderer = DiagramRenderer;
 
-/** Renderer a block falls back to when nothing has been chosen. */
-export type PreferredRenderer = "beautiful" | "pele" | "system";
-
-/** Mode a freshly-rendered block starts in when nothing is remembered. */
 export const DEFAULT_MODE: ViewMode = "beautiful";
+const DEFAULT_PREFERRED_RENDERER: PreferredRenderer = "beautiful";
 
-/** Default for the "Default renderer" setting. */
-export const DEFAULT_PREFERRED_RENDERER: PreferredRenderer = "beautiful";
-
-/** Toggle-bar order, left to right. */
-const MODE_ORDER: readonly ViewMode[] = ["beautiful", "pele", "system", "all", "source"];
-
-/** Human labels shown on the toggle buttons. */
 const MODE_LABELS: Record<ViewMode, string> = {
   beautiful: "Beautiful",
   pele: "Pele",
   system: "System",
+  mermaid: "Mermaid.js",
   all: "All",
   source: "Source",
 };
 
-/** Settings-tab labels for each preferred renderer. */
-const PREFERRED_LABELS: Record<PreferredRenderer, string> = {
+const LEGACY_OPTIONS = {
   beautiful: "Beautiful (beautiful-mermaid)",
-  pele: "Pele (Obsidian's new renderer)",
+  pele: "Pele (bundled)",
   system: "System (built-in Mermaid)",
 };
 
-/** Main view offered by each preferred renderer. */
-const PREFERRED_MODE: Record<PreferredRenderer, ViewMode> = {
-  beautiful: "beautiful",
-  pele: "pele",
-  system: "system",
+const HOST_PELE_OPTIONS = {
+  beautiful: "Beautiful (beautiful-mermaid)",
+  system: "System (Pele)",
+  mermaid: "Mermaid.js (original renderer)",
 };
+
+// Keep the toolbar synchronous without initializing Mermaid.js until a diagram needs it.
+const MERMAID_JS_TYPES = new Set([
+  ...BEAUTIFUL_SUPPORTED, "classdiagram-v2", "flowchart-elk", "gantt", "pie", "info",
+  "journey", "gitgraph", "mindmap", "timeline", "quadrantchart", "requirement", "requirementdiagram",
+  "c4context", "c4container", "c4component", "c4dynamic", "c4deployment",
+  "sankey", "sankey-beta", "packet", "packet-beta", "block", "block-beta", "kanban",
+  "architecture", "architecture-beta", "radar-beta", "treemap", "treemap-beta", "venn-beta",
+  "ishikawa", "ishikawa-beta", "wardley-beta", "cynefin-beta", "treeview-beta", "swimlane-beta",
+  "railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta", "eventmodeling",
+]);
 
 /** Persisted plugin settings. */
 export interface PluginSettings {
@@ -144,13 +144,24 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
   /** Obsidian's built-in mermaid engine, loaded once via {@link loadMermaid}. */
   private mermaidInstance?: Promise<MermaidEngine>;
 
-  /** Monotonic source of unique ids for `mermaid.render` (transient DOM ids). */
-  private systemIdCounter = 0;
+  private readonly usesHostPele = requireApiVersion("1.15.0");
+  private hostPele?: HostPele;
+  private mermaidJsTheme?: "dark" | "default";
+
+  get rendererOptions(): Record<string, string> {
+    return this.usesHostPele ? HOST_PELE_OPTIONS : LEGACY_OPTIONS;
+  }
+
+  private renderId = 0;
 
   /** Persisted settings; see {@link PluginSettings}. */
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
 
   async onload(): Promise<void> {
+    if (this.usesHostPele) {
+      // loadMermaid exposes window.pele. A transient failure is retried by the System slot.
+      await this.loadMermaidEngine().catch(() => undefined);
+    }
     await this.loadSettings();
     this.addSettingTab(new AutoBeautifulMermaidSettingTab(this.app, this));
 
@@ -173,8 +184,10 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
     this.registerView(
       DIAGRAM_VIEW_TYPE,
       (leaf) =>
-        new DiagramView(leaf, (slot, source, renderer) =>
-          this.renderDiagramInto(slot, source, renderer),
+        new DiagramView(
+          leaf,
+          (slot, source, renderer) => this.renderDiagramInto(slot, source, renderer),
+          (source, mode) => this.diagramState(source, mode),
         ),
     );
   }
@@ -187,28 +200,33 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
   async openDiagram(source: string, mode: DiagramMode): Promise<void> {
     const { workspace } = this.app;
     const leaf = Platform.isDesktopApp ? workspace.openPopoutLeaf() : workspace.getLeaf("tab");
-    const state: Record<string, unknown> = { source, mode };
-    if (mode === "all") {
-      // Only the renderers this diagram actually supports, or an unsupported
-      // engine would draw an error box next to the real ones.
-      state.renderers = allowedModes(source).filter(isDiagramRenderer);
+    await leaf.setViewState({
+      type: DIAGRAM_VIEW_TYPE,
+      active: true,
+      state: { source, mode },
+    });
+  }
+
+  private modesFor(source: string): readonly ViewMode[] {
+    const supports = this.usesHostPele ? (this.hostPele?.supports ?? isPeleSupportedType) : undefined;
+    return allowedModes(source, supports);
+  }
+
+  private diagramState(source: string, mode: DiagramMode): DiagramViewState {
+    const modes = this.modesFor(source);
+    if (mode === "all" && modes.includes("all")) {
+      return { source, mode, renderers: modes.filter(isDiagramRenderer) };
     }
-    await leaf.setViewState({ type: DIAGRAM_VIEW_TYPE, active: true, state });
+    return { source, mode: defaultModeFor(modes, mode === "all" ? "system" : mode) };
   }
 
   /** Render `source` with the chosen engine into `slot` (used by the viewer pane). */
-  renderDiagramInto(
+  async renderDiagramInto(
     slot: HTMLElement,
     source: string,
     renderer: DiagramRenderer,
   ): Promise<void> {
-    if (renderer === "pele") {
-      this.renderPeleInto(slot, source);
-      return Promise.resolve();
-    }
-    return renderer === "beautiful"
-      ? this.renderBeautifulInto(slot, source)
-      : this.renderSystemInto(slot, source);
+    await this.renderersFor(source, false)[renderer](slot);
   }
 
   /**
@@ -217,12 +235,11 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
    * System for unsupported ones). Clamping matters because the set of modes a
    * block offers depends on its type (see {@link allowedModes}).
    */
-  getMode(source: string): ViewMode {
-    const allowed = allowedModes(source);
+  getMode(source: string, allowed = this.modesFor(source)): ViewMode {
     const stored = this.modeStore.get(modeKey(source));
     return stored && allowed.includes(stored)
       ? stored
-      : defaultModeFor(source, this.settings.preferredRenderer);
+      : defaultModeFor(allowed, this.settings.preferredRenderer);
   }
 
   /** Remember a block's chosen mode for the session. */
@@ -234,10 +251,13 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const stored = (await this.loadData()) as Partial<PluginSettings> | null;
     const preferred = stored?.preferredRenderer;
-    this.settings = {
-      preferredRenderer:
-        preferred && preferred in PREFERRED_MODE ? preferred : DEFAULT_PREFERRED_RENDERER,
-    };
+    if (isDiagramRenderer(preferred) && preferred in this.rendererOptions) {
+      this.settings = { preferredRenderer: preferred };
+    } else if (preferred === "pele" || preferred === "mermaid") {
+      this.settings = { preferredRenderer: "system" };
+    } else {
+      this.settings = { ...DEFAULT_SETTINGS };
+    }
   }
 
   /** Persist settings. */
@@ -274,29 +294,33 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
     el: HTMLElement,
     _ctx: MarkdownPostProcessorContext,
   ): Promise<void> {
-    const { ready } = mountMermaidBlock({
-      host: el,
+    await this.mountBlock(el, source, false).ready;
+  }
+
+  private mountBlock(host: HTMLElement, source: string, sync: boolean) {
+    const modes = this.modesFor(source);
+    return mountMermaidBlock({
+      host,
       source,
-      modes: allowedModes(source),
-      getMode: () => this.getMode(source),
+      modes,
+      systemLabel: this.usesHostPele ? HOST_PELE_OPTIONS.system : MODE_LABELS.system,
+      getMode: () => this.getMode(source, modes),
       setMode: (mode) => this.setMode(source, mode),
-      renderers: this.renderersFor(source, /* sync */ false),
+      renderers: this.renderersFor(source, sync),
       openDiagram: (mode) => void this.openDiagram(source, mode),
     });
-
-    await ready;
   }
 
   /** Renderer callbacks for the modes a block can offer. */
   private renderersFor(
     source: string,
     sync: boolean,
-  ): Partial<Record<RendererMode, (slot: HTMLElement) => void | Promise<void>>> {
+  ): Record<RendererMode, (slot: HTMLElement) => void | Promise<void>> {
     return {
-      beautiful: (slot) =>
-        sync ? this.renderBeautifulSyncInto(slot, source) : this.renderBeautifulInto(slot, source),
+      beautiful: (slot) => this.renderBeautifulInto(slot, source, sync),
       pele: (slot) => this.renderPeleInto(slot, source),
       system: (slot) => this.renderSystemInto(slot, source),
+      mermaid: (slot) => this.renderMermaidJsInto(slot, source),
     };
   }
 
@@ -314,31 +338,18 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
     // the element unattached — unlike doc.createDiv(), whose parent=this
     // would throw once the document has a root element.
     const host = createDiv();
-    mountMermaidBlock({
-      host,
-      source,
-      modes: allowedModes(source),
-      getMode: () => this.getMode(source),
-      setMode: (mode) => this.setMode(source, mode),
-      renderers: this.renderersFor(source, /* sync */ true),
-      openDiagram: (mode) => void this.openDiagram(source, mode),
-    });
+    this.mountBlock(host, source, true);
     return host;
   }
 
-  /** Beautiful render for Reading View (async). Errors render in-slot, no fallback. */
-  private async renderBeautifulInto(slot: HTMLElement, source: string): Promise<void> {
+  private async renderBeautifulInto(slot: HTMLElement, source: string, sync: boolean): Promise<void> {
     try {
-      appendBeautiful(slot, await renderMermaidSVGAsync(source, { ...BEAUTIFUL_OPTIONS }));
-    } catch (error) {
-      renderError(slot, "beautiful-mermaid", error, source);
-    }
-  }
-
-  /** Beautiful render for Live Preview (synchronous). */
-  private renderBeautifulSyncInto(slot: HTMLElement, source: string): void {
-    try {
-      appendBeautiful(slot, renderMermaidSVG(source, { ...BEAUTIFUL_OPTIONS }));
+      // Beautiful expects the diagram declaration first, including in comparisons with hand-drawn Mermaid.js.
+      const body = this.usesHostPele ? diagramBody(source) : source;
+      const svg = sync
+        ? renderMermaidSVG(body, BEAUTIFUL_OPTIONS)
+        : await renderMermaidSVGAsync(body, BEAUTIFUL_OPTIONS);
+      appendBeautiful(slot, svg);
     } catch (error) {
       renderError(slot, "beautiful-mermaid", error, source);
     }
@@ -365,7 +376,14 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
   private loadMermaidEngine(): Promise<MermaidEngine> {
     if (!this.mermaidInstance) {
       this.mermaidInstance = Promise.resolve(loadMermaid()).then(
-        (engine) => engine as MermaidEngine,
+        (engine) => {
+          if (this.usesHostPele) {
+            const win = this.app.workspace.containerEl.ownerDocument.defaultView as
+              (Window & { pele?: HostPele }) | null;
+            this.hostPele = win?.pele;
+          }
+          return engine as MermaidEngine;
+        },
         (error) => {
           this.mermaidInstance = undefined;
           throw error;
@@ -385,13 +403,37 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
   private async renderSystemInto(slot: HTMLElement, source: string): Promise<void> {
     try {
       const mermaid = await this.loadMermaidEngine();
-      const id = `abm-sys-${this.systemIdCounter++}`;
+      if (this.hostPele) {
+        appendPele(slot, this.hostPele.render(source, PELE_OPTIONS).svg);
+        return;
+      }
+      const id = `abm-sys-${this.renderId++}`;
       const result = await mermaid.render(id, source);
       const svg = typeof result === "string" ? result : result?.svg;
       if (!svg) throw new Error("mermaid.render returned no SVG");
       appendSvg(slot, svg);
     } catch (error) {
       renderError(slot, "system", error, source);
+    }
+  }
+
+  private async renderMermaidJsInto(slot: HTMLElement, source: string): Promise<void> {
+    try {
+      const { default: mermaid } = await import("mermaid");
+      const theme = slot.ownerDocument.body.classList.contains("theme-dark") ? "dark" : "default";
+      if (this.mermaidJsTheme !== theme) {
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          suppressErrorRendering: true,
+          theme,
+        });
+        this.mermaidJsTheme = theme;
+      }
+      const { svg } = await mermaid.render(`abm-js-${this.renderId++}`, source);
+      appendSvg(slot, svg);
+    } catch (error) {
+      renderError(slot, "Mermaid.js", error, source);
     }
   }
 }
@@ -422,8 +464,6 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
   ready: Promise<void>;
 } {
   const { host, source, modes } = opts;
-  const offers = (mode: ViewMode): boolean => modes.includes(mode);
-
   // Clear any pre-existing children (e.g. the <pre><code class="language-mermaid">
   // that Obsidian injects into `el` before calling our code-block processor).
   // Leaving it would give the native mermaid PostProcessor something to scan
@@ -435,18 +475,12 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
   const bar = container.createDiv({ cls: "abm-toolbar" });
   const views = container.createDiv({ cls: "abm-views" });
 
-  // Create only the slots the offered modes can reach. All stacks exactly the
-  // renderers that have their own button, so the slots follow those buttons.
-  const needsBeautiful = offers("beautiful");
-  const needsPele = offers("pele");
-  const needsSystem = offers("system");
-  const beautifulSlot = needsBeautiful
-    ? views.createDiv({ cls: "abm-view abm-view-beautiful" })
-    : null;
-  const peleSlot = needsPele ? views.createDiv({ cls: "abm-view abm-view-pele" }) : null;
-  const systemSlot = needsSystem
-    ? views.createDiv({ cls: "abm-view abm-view-system" })
-    : null;
+  const rendererSlots = new Map(
+    modes.filter(isDiagramRenderer).map((mode) => [
+      mode,
+      views.createDiv({ cls: `abm-view abm-view-${mode}` }),
+    ] as const),
+  );
   const sourceSlot = views.createDiv({ cls: "abm-view abm-view-source" });
 
   // Source view: NEVER carries `language-mermaid`, so a stray rebuild can never
@@ -454,59 +488,31 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
   const pre = sourceSlot.createEl("pre");
   pre.createEl("code", { cls: "abm-source-code", text: source });
 
-  // The mode the block starts in is rendered eagerly so the first paint is
-  // populated; every other renderer is deferred to its first switch. `ready`
-  // settles when the eager render does. It never rejects — render
-  // implementations surface their own failures into the slot (see renderError),
-  // so a bare `await ready` in callers cannot raise an unhandled rejection.
-  const initial = opts.getMode();
-  const rendererSlots: Record<RendererMode, HTMLElement | null> = {
-    beautiful: beautifulSlot,
-    pele: peleSlot,
-    system: systemSlot,
-  };
   const rendered = new Set<RendererMode>();
-
-  const ensureRendered = (mode: RendererMode): void => {
-    const slot = rendererSlots[mode];
-    const render = opts.renderers[mode];
-    if (!slot || !render || rendered.has(mode)) return;
-    rendered.add(mode);
-    void render(slot);
-  };
-
-  const ready = Promise.resolve(
-    initial === "all"
-      ? (ensureRendered("beautiful"), ensureRendered("pele"), ensureRendered("system"))
-      : initial === "source"
-        ? undefined
-        : ensureRendered(initial),
-  );
-
   const buttons = new Map<ViewMode, HTMLElement>();
 
-  const apply = (mode: ViewMode): void => {
-    if (mode === "all") {
-      ensureRendered("beautiful");
-      ensureRendered("pele");
-      ensureRendered("system");
-    } else if (mode !== "source") {
-      ensureRendered(mode);
-    }
+  const ensureRendered = async (mode: RendererMode): Promise<void> => {
+    const slot = rendererSlots.get(mode);
+    if (!slot || rendered.has(mode)) return;
+    rendered.add(mode);
+    await opts.renderers[mode]?.(slot);
+  };
+
+  const apply = async (mode: ViewMode): Promise<void> => {
     container.dataset.mode = mode;
     for (const [candidate, button] of buttons) {
       const active = candidate === mode;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
     }
+    if (mode === "all") await Promise.all(Array.from(rendererSlots.keys(), ensureRendered));
+    else if (mode !== "source") await ensureRendered(mode);
   };
 
-  // Buttons in canonical order, filtered to the offered modes.
-  for (const mode of MODE_ORDER) {
-    if (!offers(mode)) continue;
+  for (const mode of modes) {
     const button = bar.createEl("button", {
       cls: "abm-toolbar-btn",
-      text: MODE_LABELS[mode],
+      text: mode === "system" ? (opts.systemLabel ?? MODE_LABELS.system) : MODE_LABELS[mode],
     });
     button.setAttribute("type", "button");
     button.dataset.mode = mode;
@@ -519,7 +525,7 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
     button.addEventListener("mousedown", (event) => event.preventDefault());
     button.addEventListener("click", () => {
       opts.setMode(mode);
-      apply(mode);
+      void apply(mode);
     });
     buttons.set(mode, button);
   }
@@ -541,9 +547,7 @@ export function mountMermaidBlock(opts: MermaidBlockOptions): {
     });
   }
 
-  apply(opts.getMode());
-
-  return { container, ready };
+  return { container, ready: apply(opts.getMode()) };
 }
 
 /** Options for {@link mountMermaidBlock}. */
@@ -552,7 +556,8 @@ export interface MermaidBlockOptions {
   host: HTMLElement;
   /** The mermaid fence source (declaration + body). */
   source: string;
-  /** Modes to offer, as toolbar buttons (rendered in {@link MODE_ORDER} order). */
+  systemLabel?: string;
+  /** Toolbar and slot display order. */
   modes: readonly ViewMode[];
   /** Read the block's current mode. */
   getMode: () => ViewMode;
@@ -589,31 +594,36 @@ export function isPeleSupportedType(source: string): boolean {
 
 /**
  * The mode a block starts in: the preferred renderer when it can draw this type,
- * otherwise System (Obsidian's native render).
+ * otherwise System when available, then another supported renderer.
  */
 export function defaultModeFor(
-  source: string,
+  sourceOrModes: string | readonly ViewMode[],
   preferred: PreferredRenderer = DEFAULT_PREFERRED_RENDERER,
-): ViewMode {
-  if (preferred === "beautiful") return isSupportedType(source) ? "beautiful" : "system";
-  if (preferred === "pele") return isPeleSupportedType(source) ? "pele" : "system";
-  return "system";
+): DiagramRenderer {
+  const modes = typeof sourceOrModes === "string" ? allowedModes(sourceOrModes) : sourceOrModes;
+  if (modes.includes(preferred)) return preferred;
+  if (modes.includes("system")) return "system";
+  return modes.find(isDiagramRenderer) ?? "system";
 }
 
-/**
- * The modes a block offers, in toolbar order. Each renderer button appears only
- * when that renderer can draw the type; System and Source are always available.
- * "All" stacks the offered renderers, so it appears whenever there are at least
- * two of them (that is, whenever Beautiful or Pele joins System).
- */
-export function allowedModes(source: string): readonly ViewMode[] {
+export function allowedModes(
+  source: string,
+  hostSupports?: (source: string) => boolean,
+): readonly ViewMode[] {
   const modes: ViewMode[] = [];
-  const beautiful = isSupportedType(source);
-  const pele = isPeleSupportedType(source);
-  if (beautiful) modes.push("beautiful");
-  if (pele) modes.push("pele");
-  modes.push("system");
-  if (beautiful || pele) modes.push("all");
+  const type = extractDiagramType(source);
+  if (type && BEAUTIFUL_SUPPORTED.has(type)) modes.push("beautiful");
+  if (hostSupports) {
+    if (hostSupports(source)) modes.push("system");
+    const keyword = type?.split(/[:;]/, 1)[0];
+    if (keyword && MERMAID_JS_TYPES.has(keyword)) modes.push("mermaid");
+    // Keep the host's error message accessible for unrecognized source.
+    if (modes.length === 0) modes.push("system");
+  } else {
+    if (isPeleSupportedType(source)) modes.push("pele");
+    modes.push("system");
+  }
+  if (modes.length >= 2) modes.push("all");
   modes.push("source");
   return modes;
 }
@@ -647,30 +657,19 @@ function appendRendered(slot: HTMLElement, svg: string, rendererClass: string): 
  * "stateDiagram-v2" -> "statediagram-v2"). Returns null if nothing is found.
  */
 export function extractDiagramType(source: string): string | null {
-  const lines = source.split("\n");
+  return diagramBody(source).match(/^\S+/)?.[0].toLowerCase() ?? null;
+}
+
+function diagramBody(source: string): string {
+  let offset = 0;
   let inFrontmatter = false;
-
-  for (const rawLine of lines) {
+  for (const rawLine of source.split("\n")) {
     const line = rawLine.trim();
-
-    if (line.length === 0) continue;
-
-    // YAML frontmatter block.
-    if (line === "---") {
-      inFrontmatter = !inFrontmatter;
-      continue;
-    }
-    if (inFrontmatter) continue;
-
-    // Directive / comment lines (init configs, etc.).
-    if (line.startsWith("%%")) continue;
-
-    // First meaningful line: the diagram declaration.
-    const firstToken = line.split(/\s+/)[0];
-    return firstToken.toLowerCase();
+    if (line === "---") inFrontmatter = !inFrontmatter;
+    else if (!inFrontmatter && line && !line.startsWith("%%")) return source.slice(offset).trimStart();
+    offset += rawLine.length + 1;
   }
-
-  return null;
+  return "";
 }
 
 /**
@@ -884,7 +883,7 @@ class AutoBeautifulMermaidSettingTab extends PluginSettingTab {
           type: "dropdown",
           key: "preferredRenderer",
           defaultValue: DEFAULT_PREFERRED_RENDERER,
-          options: PREFERRED_LABELS,
+          options: this.plugin.rendererOptions,
         },
       },
     ];
@@ -899,7 +898,7 @@ class AutoBeautifulMermaidSettingTab extends PluginSettingTab {
       .setName("Default renderer")
       .setDesc(this.description)
       .addDropdown((dropdown) => {
-        for (const [value, label] of Object.entries<string>(PREFERRED_LABELS)) {
+        for (const [value, label] of Object.entries(this.plugin.rendererOptions)) {
           dropdown.addOption(value, label);
         }
         dropdown.setValue(this.plugin.settings.preferredRenderer);
@@ -912,13 +911,13 @@ class AutoBeautifulMermaidSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    if (key !== "preferredRenderer" || typeof value !== "string") return;
-    if (!(value in PREFERRED_MODE)) return;
-    this.plugin.settings.preferredRenderer = value as PreferredRenderer;
+    if (key !== "preferredRenderer") return;
+    if (!isDiagramRenderer(value) || !(value in this.plugin.rendererOptions)) return;
+    this.plugin.settings.preferredRenderer = value;
     await this.plugin.saveSettings();
   }
 
   private readonly description =
     "Which renderer new mermaid blocks start in. The per-block toolbar still overrides it, " +
-    "and a type the chosen renderer cannot draw falls back to System.";
+    "and unsupported types use an available renderer.";
 }

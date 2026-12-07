@@ -5,22 +5,19 @@ import { attachPanZoom, type PanZoomController } from "./panzoom";
 /** View type id registered with Obsidian's workspace. */
 export const DIAGRAM_VIEW_TYPE = "abm-diagram";
 
-/** A rendering engine: beautiful-mermaid, pele, or Obsidian's own mermaid. */
-export type DiagramRenderer = "beautiful" | "pele" | "system";
+export type DiagramRenderer = "beautiful" | "pele" | "system" | "mermaid";
 
 /** What the pop-out shows: one engine's render, or all of them stacked like the note. */
 export type DiagramMode = DiagramRenderer | "all";
 
-const MODES: readonly DiagramMode[] = ["beautiful", "pele", "system", "all"];
-
 /** Whether `value` names a mode the viewer can display. */
 export function isDiagramMode(value: unknown): value is DiagramMode {
-  return MODES.includes(value as DiagramMode);
+  return value === "all" || isDiagramRenderer(value);
 }
 
 /** Whether `value` names a renderer the viewer can render. */
 export function isDiagramRenderer(value: unknown): value is DiagramRenderer {
-  return value === "beautiful" || value === "pele" || value === "system";
+  return value === "beautiful" || value === "pele" || value === "system" || value === "mermaid";
 }
 
 /**
@@ -28,12 +25,9 @@ export function isDiagramRenderer(value: unknown): value is DiagramRenderer {
  * so a pop-out restored after a restart re-renders from the saved source —
  * a snapshot of the fence when it was opened, not a live link to the note.
  */
-export interface DiagramViewState {
-  source: string;
-  mode: DiagramMode;
-  /** Renderers stacked in All mode, in display order. Absent means all three. */
-  renderers?: DiagramRenderer[];
-}
+export type DiagramViewState =
+  | { source: string; mode: DiagramRenderer }
+  | { source: string; mode: "all"; renderers: DiagramRenderer[] };
 
 /** Renders `source` with `renderer` into `slot`; surfaces its own errors in-slot. */
 export type RenderInto = (
@@ -42,14 +36,10 @@ export type RenderInto = (
   renderer: DiagramRenderer,
 ) => Promise<void>;
 
-function isDiagramViewState(state: unknown): state is DiagramViewState {
+function isSavedDiagram(state: unknown): state is { source: string; mode: DiagramMode } {
   if (typeof state !== "object" || state === null) return false;
-  const { source, mode, renderers } = state as Record<string, unknown>;
-  if (typeof source !== "string" || !isDiagramMode(mode)) return false;
-  return (
-    renderers === undefined ||
-    (Array.isArray(renderers) && renderers.length > 0 && renderers.every(isDiagramRenderer))
-  );
+  const { source, mode } = state as Record<string, unknown>;
+  return typeof source === "string" && isDiagramMode(mode);
 }
 
 /**
@@ -63,6 +53,7 @@ export class DiagramView extends ItemView {
   constructor(
     leaf: WorkspaceLeaf,
     private readonly renderInto: RenderInto,
+    private readonly resolveState: (source: string, mode: DiagramMode) => DiagramViewState,
   ) {
     super(leaf);
   }
@@ -84,12 +75,8 @@ export class DiagramView extends ItemView {
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
-    this.diagram = isDiagramViewState(state)
-      ? {
-          source: state.source,
-          mode: state.mode,
-          ...(state.renderers ? { renderers: [...state.renderers] } : {}),
-        }
+    this.diagram = isSavedDiagram(state)
+      ? this.resolveState(state.source, state.mode)
       : null;
     await this.draw();
     await super.setState(state, result);
@@ -121,11 +108,8 @@ export class DiagramView extends ItemView {
 
     const viewport = this.contentEl.createDiv({ cls: "abm-diagram-viewport" });
     const stage = viewport.createDiv({ cls: "abm-diagram-stage" });
-    // All stacks the renderers the block offered, zoomed as one picture; the
-    // fallback keeps a pane restored from an older state working.
     const { source, mode } = this.diagram;
-    const renderers: DiagramRenderer[] =
-      mode === "all" ? (this.diagram.renderers ?? ["beautiful", "pele", "system"]) : [mode];
+    const renderers = mode === "all" ? this.diagram.renderers : [mode];
     await Promise.all(
       renderers.map((renderer) =>
         this.renderInto(
@@ -135,6 +119,7 @@ export class DiagramView extends ItemView {
         ),
       ),
     );
+    if (viewport.parentElement !== this.contentEl) return;
     for (const svg of Array.from(stage.querySelectorAll("svg"))) sizeToViewBox(svg);
     this.panZoom = attachPanZoom(viewport, stage);
   }
