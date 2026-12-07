@@ -1,7 +1,7 @@
 {
 	"name": "auto-beautiful-mermaid",
 	"version": "1.2.2",
-	"description": "Switch Mermaid diagrams between Beautiful, the host renderer, and a bundled alternative.",
+	"description": "Switch between Beautiful, Pele, and Mermaid.js for each diagram. Compare layouts or open a diagram to pan and zoom.",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
@@ -25,7 +25,7 @@
 	"dependencies": {
 		"beautiful-mermaid": "^1.1.3",
 		"mermaid": "11.17.2",
-		"pele": "^1.12.0"
+		"pele": "^1.13.0"
 	},
 	"devDependencies": {
 		"@codemirror/state": "^6.6.0",

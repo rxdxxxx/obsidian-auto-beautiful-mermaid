@@ -3,7 +3,7 @@
   "name": "Auto Beautiful Mermaid",
   "version": "1.2.2",
   "minAppVersion": "1.4.0",
-  "description": "Switch Mermaid diagrams between Beautiful, the built-in renderer, and a bundled alternative.",
+  "description": "Switch between Beautiful, Pele, and Mermaid.js for each diagram. Compare layouts or open a diagram to pan and zoom.",
   "author": "rxdxxxx",
   "authorUrl": "https://github.com/rxdxxxx",
   "isDesktopOnly": false
