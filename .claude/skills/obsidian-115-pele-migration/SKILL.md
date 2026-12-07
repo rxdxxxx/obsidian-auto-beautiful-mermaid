@@ -19,7 +19,7 @@ metadata:
 
 ## 回归检查
 
-- 在 1.15+ 的阅读视图和实时预览中打开普通流程图，切到 All，确认 Beautiful、System (Pele)、Mermaid.js 各出现一次。弹窗应显示相同组合。
+- 在 1.15+ 的阅读视图和实时预览中打开普通流程图，切到 All，确认 Beautiful、System (Pele)、Mermaid.js、Mermaid.js (ELK) 各出现一次。弹窗应显示相同组合。
 - 检查 `click A "obsidian://..."` 的宿主 Pele 输出保留链接，`look: handDrawn` 的 Mermaid.js 输出具有手绘样式。
 - 在旧版宿主确认默认设置、工具栏和弹窗沿用 Beautiful、Pele、System。
 - 更新 Mermaid.js 依赖时对照其内置图类型检查工具栏声明列表。独立注册的外部图类型不随原版包提供。

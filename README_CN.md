@@ -6,7 +6,7 @@
 
 | Obsidian 版本 | 可选渲染器 |
 | --- | --- |
-| 1.15 及以上 | Beautiful、**System (Pele)**（Obsidian 内置）、**Mermaid.js**（插件自带，可离线使用） |
+| 1.15 及以上 | Beautiful、**System (Pele)**（Obsidian 内置）、**Mermaid.js**（插件自带，可离线使用，支持切换到 **ELK** 布局） |
 | 1.4 至 1.14 | Beautiful、**Pele**（插件自带）、**System**（Obsidian 内置的 Mermaid） |
 
 阅读视图和实时预览使用相同的工具栏。可以将单图或 All 对比视图弹出到独立窗口，使用滚轮或触控板缩放、拖动平移、双击适应窗口。移动端在新标签页打开。
@@ -20,8 +20,9 @@
 | **Beautiful** | beautiful-mermaid 1.1.3，配色跟随 Obsidian 主题 |
 | **System** | 当前 Obsidian 的引擎；1.15 起标为 **System (Pele)** |
 | **Mermaid.js** | 1.15 起可选，使用插件离线内置的原版 Mermaid.js 11.17.2，支持手绘风格等原版布局选项 |
+| **Mermaid.js (ELK)** | 为流程图、类图、状态图、ER 图和需求图重新排列节点和连线，保留图中的配色与手绘设置。选择 **All** 可以直接对照两种布局。 |
 | **Pele** | 较旧的 Obsidian 使用插件自带的 Pele 1.13.0，可用 Mermaid 的调色板变量指定颜色，例如用 `pie1` 设置饼图第一块的颜色 |
-| **All** | 至少两个引擎支持当前类型时显示，将可用结果上下叠放 |
+| **All** | 当前类型有两种以上可用渲染方式时，将结果上下叠放 |
 | **Source** | 原始代码 |
 
 选择按代码块源码在会话内记忆。**Source** 始终可用，随时可以回到原文。

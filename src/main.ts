@@ -13,6 +13,7 @@ import {
   type SettingDefinitionItem,
 } from "obsidian";
 import { renderMermaidSVG, renderMermaidSVGAsync } from "beautiful-mermaid";
+import elkLayouts from "@mermaid-js/layout-elk";
 import {
   render as renderPeleSvg,
   supports as peleSupports,
@@ -92,6 +93,7 @@ const MODE_LABELS: Record<ViewMode, string> = {
   pele: "Pele",
   system: "System",
   mermaid: "Mermaid.js",
+  elk: "Mermaid.js (ELK)",
   all: "All",
   source: "Source",
 };
@@ -106,7 +108,13 @@ const HOST_PELE_OPTIONS = {
   beautiful: "Beautiful (beautiful-mermaid)",
   system: "System (Pele)",
   mermaid: "Mermaid.js (original renderer)",
+  elk: MODE_LABELS.elk,
 };
+
+const ELK_TYPES = new Set([
+  "flowchart", "graph", "flowchart-elk", "classdiagram", "classdiagram-v2",
+  "statediagram", "statediagram-v2", "erdiagram", "requirement", "requirementdiagram",
+]);
 
 // Keep the toolbar synchronous without initializing Mermaid.js until a diagram needs it.
 const MERMAID_JS_TYPES = new Set([
@@ -146,6 +154,7 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
 
   private readonly usesHostPele = requireApiVersion("1.15.0");
   private hostPele?: HostPele;
+  private mermaidJs?: Promise<typeof import("mermaid")["default"]>;
   private mermaidJsTheme?: "dark" | "default";
 
   get rendererOptions(): Record<string, string> {
@@ -253,7 +262,7 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
     const preferred = stored?.preferredRenderer;
     if (isDiagramRenderer(preferred) && preferred in this.rendererOptions) {
       this.settings = { preferredRenderer: preferred };
-    } else if (preferred === "pele" || preferred === "mermaid") {
+    } else if (preferred === "pele" || preferred === "mermaid" || preferred === "elk") {
       this.settings = { preferredRenderer: "system" };
     } else {
       this.settings = { ...DEFAULT_SETTINGS };
@@ -321,6 +330,7 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
       pele: (slot) => this.renderPeleInto(slot, source),
       system: (slot) => this.renderSystemInto(slot, source),
       mermaid: (slot) => this.renderMermaidJsInto(slot, source),
+      elk: (slot) => this.renderMermaidJsInto(slot, source, "elk"),
     };
   }
 
@@ -417,9 +427,17 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
     }
   }
 
-  private async renderMermaidJsInto(slot: HTMLElement, source: string): Promise<void> {
+  private async renderMermaidJsInto(
+    slot: HTMLElement,
+    source: string,
+    mode: "mermaid" | "elk" = "mermaid",
+  ): Promise<void> {
     try {
-      const { default: mermaid } = await import("mermaid");
+      this.mermaidJs ??= import("mermaid").then(({ default: engine }) => {
+        engine.registerLayoutLoaders(elkLayouts);
+        return engine;
+      });
+      const mermaid = await this.mermaidJs;
       const theme = slot.ownerDocument.body.classList.contains("theme-dark") ? "dark" : "default";
       if (this.mermaidJsTheme !== theme) {
         mermaid.initialize({
@@ -430,10 +448,12 @@ export default class AutoBeautifulMermaidPlugin extends Plugin {
         });
         this.mermaidJsTheme = theme;
       }
-      const { svg } = await mermaid.render(`abm-js-${this.renderId++}`, source);
+      // A final per-diagram directive overrides only the layout, including during parallel All renders.
+      const definition = mode === "elk" ? source + '\n%%{init: {"layout":"elk"}}%%' : source;
+      const { svg } = await mermaid.render(`abm-js-${this.renderId++}`, definition);
       appendSvg(slot, svg);
     } catch (error) {
-      renderError(slot, "Mermaid.js", error, source);
+      renderError(slot, MODE_LABELS[mode], error, source);
     }
   }
 }
@@ -608,6 +628,7 @@ export function allowedModes(
     if (hostSupports(source)) modes.push("system");
     const keyword = type?.split(/[:;]/, 1)[0];
     if (keyword && MERMAID_JS_TYPES.has(keyword)) modes.push("mermaid");
+    if (keyword && ELK_TYPES.has(keyword)) modes.push("elk");
     // Keep the host's error message accessible for unrecognized source.
     if (modes.length === 0) modes.push("system");
   } else {

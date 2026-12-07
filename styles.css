@@ -123,6 +123,7 @@
 }
 
 .abm-block[data-mode="mermaid"] .abm-view-mermaid,
+.abm-block[data-mode="elk"] .abm-view-elk,
 .abm-block[data-mode="system"] .abm-view-system {
   display: block;
 }

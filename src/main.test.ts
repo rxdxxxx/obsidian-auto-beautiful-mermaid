@@ -51,6 +51,7 @@ vi.mock("pele", async (importOriginal) => {
 
 vi.mock("mermaid", () => ({
   default: {
+    registerLayoutLoaders: vi.fn(),
     initialize: vi.fn(),
     render: vi.fn(async () => ({ svg: '<svg id="original-mermaid"></svg>' })),
   },
@@ -942,12 +943,12 @@ describe("Obsidian with host Pele", () => {
     for (const el of [reading, live]) {
       expect(el.querySelector(".abm-view-system #host-pele")).not.toBeNull();
       expect(Array.from(el.querySelectorAll("option"), option => option.textContent)).toEqual([
-        "Beautiful", "System (Pele)", "Mermaid.js", "All", "Source",
+        "Beautiful", "System (Pele)", "Mermaid.js", "Mermaid.js (ELK)", "All", "Source",
       ]);
     }
     expect(host.render.mock.calls[0][1].linkSchemes).toContain("obsidian");
     expect(plugin.settings.preferredRenderer).toBe("system");
-    expect(Object.keys(plugin.rendererOptions)).toEqual(["beautiful", "system", "mermaid"]);
+    expect(Object.keys(plugin.rendererOptions)).toEqual(["beautiful", "system", "mermaid", "elk"]);
     expect(renderPele).not.toHaveBeenCalled();
   });
 
@@ -971,6 +972,35 @@ describe("Obsidian with host Pele", () => {
     expect(allowedModes("zenuml", host.supports)).toEqual(["system", "source"]);
   });
 
+  it("only offers ELK for diagram types that use its layout", () => {
+    const supported = ["graph LR;", "flowchart-elk LR", "classDiagram-v2", "stateDiagram", "erDiagram", "requirementDiagram"];
+    for (const declaration of supported) {
+      expect(allowedModes(declaration, () => false)).toContain("elk");
+      expect(allowedModes(declaration)).not.toContain("elk");
+    }
+    for (const declaration of ["mindmap", "sequenceDiagram", "pie", "gantt"]) {
+      expect(allowedModes(declaration, () => true)).not.toContain("elk");
+    }
+  });
+
+  it("applies the ELK override only to its own render during a comparison", async () => {
+    const { plugin } = await start("elk");
+    const mermaid = (await import("mermaid")).default;
+    const source = "---\nconfig:\n  layout: dagre\n  look: handDrawn\n---\n" + flow;
+    expect(plugin.getMode(source)).toBe("elk");
+    const el = document.createElement("div");
+    await route(plugin, source, el);
+    const calls = vi.mocked(mermaid.render);
+    const elkSource = calls.mock.lastCall?.[1];
+    expect(elkSource).toContain(source);
+    expect(elkSource).toContain('"layout":"elk"');
+    expect(el.querySelector(".abm-source-code")?.textContent).toBe(source);
+    expect(el.querySelector(".abm-view-elk svg")).not.toBeNull();
+    chooseMode(el, "all");
+    await vi.waitFor(() => expect(el.querySelector(".abm-view-mermaid svg")).not.toBeNull());
+    expect(calls.mock.lastCall?.[1]).toBe(source);
+  });
+
   it("rebuilds saved Pele and All panes with the engines offered by the current host", async () => {
     const { view } = await start();
     const pane = view();
@@ -978,8 +1008,15 @@ describe("Obsidian with host Pele", () => {
     expect(pane.getState()).toEqual({ source: flow, mode: "system" });
     expect(pane.contentEl.querySelector(".abm-diagram-part-system #host-pele")).not.toBeNull();
     await pane.setState({ source: flow, mode: "all", renderers: ["beautiful", "pele", "system"] }, { history: false });
-    expect(pane.getState()).toEqual({ source: flow, mode: "all", renderers: ["beautiful", "system", "mermaid"] });
+    expect(pane.getState()).toEqual({ source: flow, mode: "all", renderers: ["beautiful", "system", "mermaid", "elk"] });
     expect(pane.contentEl.querySelector(".abm-diagram-part-mermaid svg")).not.toBeNull();
+    const elk = pane.contentEl.querySelector(".abm-diagram-part-elk");
+    expect(elk?.querySelector(".abm-error-message")?.textContent).toBeUndefined();
+    expect(elk?.querySelector("svg")).toBeTruthy();
+    await pane.setState({ source: flow, mode: "elk" }, { history: false });
+    expect(pane.getState()).toEqual({ source: flow, mode: "elk" });
+    expect(pane.contentEl.querySelectorAll(".abm-diagram-part")).toHaveLength(1);
+    expect(pane.contentEl.querySelector(".abm-diagram-part-elk svg")).not.toBeNull();
   });
 });
 

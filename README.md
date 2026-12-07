@@ -6,7 +6,7 @@ See how the same Mermaid diagram looks in Beautiful, Pele, and Mermaid.js, right
 
 | Obsidian version | Available renderers |
 | --- | --- |
-| 1.15 and later | Beautiful, **System (Pele)** from Obsidian, and the plugin’s offline **Mermaid.js** |
+| 1.15 and later | Beautiful, **System (Pele)** from Obsidian, and the plugin’s offline **Mermaid.js** with an optional **ELK** layout |
 | 1.4 to 1.14 | Beautiful, the plugin’s **Pele**, and **System** for Obsidian’s built-in Mermaid |
 
 Reading View and Live Preview share the same toolbar. Open a diagram or a stacked comparison in a pop-out window to pan, zoom, or double-click to fit. On mobile, the viewer opens in a new tab.
@@ -20,8 +20,9 @@ Hover over a diagram or tab to its view picker. Open the dropdown to choose a re
 | **Beautiful** | beautiful-mermaid 1.1.3 with colors from your Obsidian theme |
 | **System** | The current host renderer, labeled **System (Pele)** on Obsidian 1.15+ |
 | **Mermaid.js** | Original Mermaid.js 11.17.2, bundled offline for Obsidian 1.15+, including hand-drawn flowcharts |
+| **Mermaid.js (ELK)** | Repositions nodes and routes edges in flowcharts, class, state, ER, and requirement diagrams. Keeps the diagram’s colors and look. Choose **All** to compare the layouts. |
 | **Pele** | Bundled Pele 1.13.0 on older hosts, including Mermaid palette variables such as `pie1` for pie slices |
-| **All** | Stacked output when at least two renderers support this type |
+| **All** | Stacked output when at least two rendering options support this type |
 | **Source** | The raw fence |
 
 Your choice is remembered for the session, keyed by the fence source. **Source** is always available, so you can always get back to the text.
