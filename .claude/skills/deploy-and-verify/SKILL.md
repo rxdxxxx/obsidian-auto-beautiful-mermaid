@@ -68,7 +68,7 @@ Build → test → structural checks → deploy to vault → remind user to relo
 
 ## Public release
 
-After the tagged GitHub release workflow succeeds, verify the published assets. Open the [Obsidian plugin dashboard](https://community.obsidian.md/account/plugins/auto-beautiful-mermaid) with the maintainer account and select **… → Check for new releases**. Confirm the release list shows the exact GitHub tag and report the review status shown for that version.
+After the tagged GitHub release workflow succeeds, verify the published assets. Open the [Obsidian plugin dashboard](https://community.obsidian.md/account/plugins/auto-beautiful-mermaid) with the maintainer account. Under **Reviews**, select **Check for new releases**. Once the scan is queued, select **Back to dashboard**, match the version and commit to the GitHub release, and report the review status and warnings for that version.
 
 **Output**
 
